@@ -50,8 +50,8 @@
       <section id="page-food" class="hidden"><h2 class="page-title">饮食记录</h2><p class="page-sub">写吃了什么，复制给 AI 估算热量，再把结果粘回来一键记录；也可本机粗略估算。</p>
 <div class="card" id="quickFoodCard">
   <div class="card-title">AI 估算饮食 <span style="font-size:11px;color:var(--muted);font-weight:400">复制给 AI，结果粘回来</span></div>
-  <div class="field"><label>这一餐吃了什么？</label><textarea id="qfText" rows="2" placeholder="例如：一碗米饭、两个鸡腿、半根黄瓜，还有一杯牛奶"></textarea></div>
-  <div class="field" style="margin-top:10px"><label>记到哪一餐</label><select id="qfMeal"><option>早餐</option><option>午餐</option><option>晚餐</option><option>加餐</option></select></div>
+  <div class="field"><label>这一餐吃了什么？</label><textarea id="qfText" rows="2" placeholder="早餐 / 午餐 / 晚餐 / 加餐 开头，再写吃了什么，例如：午餐 一碗米饭、两个鸡腿"></textarea></div>
+  <div class="hint" style="margin-top:6px">餐次写在框里开头即可；没写则按当前时间判断：<b id="qfMealHint">—</b></div>
   <div class="form-actions">
     <button type="button" class="primary" id="qfCopy">复制给 AI 估算</button>
     <button type="button" class="secondary" id="qfLocal" style="flex:0 0 auto">本机粗略估算</button>
@@ -335,6 +335,22 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http')){window.
   const ti=$('#qfText'),pi=$('#qfPreview'),res=$('#qfResult');
   if(!ti||!pi)return;
 
+  function mealFromText(text){
+    const m=(text||'').trim().match(/^\s*(早餐|午餐|晚餐|加餐|早饭|午饭|晚饭)/);
+    if(m){const v=m[1];return v==='早饭'?'早餐':v==='午饭'?'午餐':v==='晚饭'?'晚餐':v}
+    const h=new Date().getHours();
+    if(h>=5&&h<10)return '早餐';
+    if(h>=10&&h<15)return '午餐';
+    if(h>=17&&h<22)return '晚餐';
+    return '加餐';
+  }
+  function updateMealHint(){
+    const el=$('#qfMealHint');if(!el)return;
+    const explicit=/^\s*(早餐|午餐|晚餐|加餐|早饭|午饭|晚饭)/.test(ti.value.trim());
+    el.textContent=mealFromText(ti.value)+(explicit?'（已写明）':'（按当前时间）');
+  }
+  updateMealHint();
+
   function showPreview(items){
     if(!items||!items.length){
       pi.innerHTML='<div class="qf-empty">还没有条目。点「复制给 AI 估算」，把 AI 返回的 JSON 粘到上面，再点「解析并预览」。</div>';
@@ -358,7 +374,7 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http')){window.
     const text=ti.value.trim();
     if(!text){toast('先写点吃了什么');ti.focus();return null}
     return '请帮我估算这一餐的食物热量，用于记入「轻盈日记」。\n\n'+
-      '日期：'+selectedDate+'\n餐次：'+$('#qfMeal').value+'\n吃了什么：'+text+'\n\n'+
+      '日期：'+selectedDate+'\n餐次：'+mealFromText(text)+'\n吃了什么：'+text+'\n\n'+
       '请严格按下面的 JSON 数组格式输出，不要输出解释文字：\n'+
       '[\n  {"name":"米饭","portion":"约 150 g","kcal":174},\n  {"name":"鸡腿","portion":"约 100 g","kcal":181}\n]\n\n'+
       '要求：\n'+
@@ -414,7 +430,7 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http')){window.
     $('#qfResultField').style.display='';
     $('#qfParseRow').style.display='';
   }
-  ti.addEventListener('input',()=>showPreview([]));
+  ti.addEventListener('input',()=>{showPreview([]);updateMealHint()});
   $('#qfCopy').addEventListener('click',()=>{
     const p=buildPrompt();if(!p)return;
     copyText(p).then(ok=>{
@@ -437,7 +453,7 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http')){window.
   $('#qfSave').addEventListener('click',()=>{
     const rows=[...pi.querySelectorAll('.qf-row')];
     if(!rows.length){toast('先生成条目再记录');return}
-    const meal=$('#qfMeal').value,d=day();
+    const meal=mealFromText(ti.value),d=day();
     const emoji=meal==='早餐'?'🍳':meal==='午餐'?'🥗':meal==='晚餐'?'🍲':'🍎';
     rows.forEach(r=>{
       const name=(r.querySelector('.qf-name').childNodes[0]||{}).textContent?.trim()||'食物';
@@ -446,7 +462,7 @@ if('serviceWorker' in navigator && location.protocol.startsWith('http')){window.
     });
     const o=totalOf();save();ti.value='';res.value='';
     $('#qfGuide').style.display='none';$('#qfResultField').style.display='none';$('#qfParseRow').style.display='none';
-    showPreview([]);render();
+    showPreview([]);updateMealHint();render();
     toast(`已记录 ${o.n} 项 · 约 ${num(o.t)} kcal`);
   });
   $('#qfToggle').addEventListener('click',()=>{
